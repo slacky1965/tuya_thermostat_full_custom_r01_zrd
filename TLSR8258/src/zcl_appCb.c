@@ -1144,6 +1144,29 @@ status_t app_timeCb(zclIncomingAddrInfo_t *pAddrInfo, uint8_t cmdId, void *cmdPa
     return ZCL_STA_SUCCESS;
 }
 
+#ifdef ZCL_ALARMS
+/*********************************************************************
+ * @fn      app_alarmCb
+ *
+ * @brief   Handler for ZCL Alarms commands. The cluster carries no local
+ *          alarm source on this board (only the alarmCount attribute is
+ *          exposed), so every command is acknowledged and ignored.
+ *
+ * @param   pAddrInfo
+ * @param   cmdId
+ * @param   cmdPayload
+ *
+ * @return  status_t
+ */
+status_t app_alarmCb(zclIncomingAddrInfo_t *pAddrInfo, uint8_t cmdId, void *cmdPayload) {
+    (void)pAddrInfo;
+    (void)cmdId;
+    (void)cmdPayload;
+
+    return ZCL_STA_SUCCESS;
+}
+#endif /* ZCL_ALARMS */
+
 
 /*********************************************************************
  * @fn      app_displayMoveToLevelProcess

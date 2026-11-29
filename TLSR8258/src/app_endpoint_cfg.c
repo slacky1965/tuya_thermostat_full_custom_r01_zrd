@@ -55,6 +55,9 @@ const uint16_t app_ep1_inClusterList[] = {
     ZCL_CLUSTER_HAVC_THERMOSTAT,
     ZCL_CLUSTER_HAVC_USER_INTERFACE_CONFIG,
 #endif
+#ifdef ZCL_ALARMS
+    ZCL_CLUSTER_GEN_ALARMS,
+#endif
 #ifdef ZCL_FANCONTROL
     ZCL_CLUSTER_HAVC_FAN_CONTROL,
 #endif
@@ -153,6 +156,34 @@ const zclAttrInfo_t basic_attrTbl[] =
 };
 
 #define ZCL_BASIC_ATTR_NUM       sizeof(basic_attrTbl) / sizeof(zclAttrInfo_t)
+
+/**
+ *  @brief Replace Basic.modelId with the CA51F2 model name from the link
+ *         handshake. The value is a ZCL character string: the first byte
+ *         holds the length. The compile-time constant stays in place until
+ *         the peer answers the Info request.
+ *
+ *  @param model - NUL-terminated ASCII model name
+ *  @return 1 when the attribute changed, 0 when it already matches
+ */
+uint8_t App_Ep_SetModelId(const char *model) {
+    uint8_t n = 0;
+    uint8_t i;
+
+    while (model[n] && n < (ZCL_BASIC_MAX_LENGTH - 1)) n++;
+    if (!n) return 0;
+
+    if (g_zcl_basicAttrs.modelId[0] == n) {
+        for (i = 0; i < n; i++) {
+            if (g_zcl_basicAttrs.modelId[i + 1] != (uint8_t)model[i]) break;
+        }
+        if (i == n) return 0;           /* already applied */
+    }
+
+    g_zcl_basicAttrs.modelId[0] = n;
+    for (i = 0; i < n; i++) g_zcl_basicAttrs.modelId[i + 1] = (uint8_t)model[i];
+    return 1;
+}
 
 
 /* Identify */
@@ -361,6 +392,23 @@ const zclAttrInfo_t thermostat_ui_cfg_attrTbl[] = {
 #define ZCL_THERMOSTAT_UIC_ATTR_NUM   sizeof(thermostat_ui_cfg_attrTbl) / sizeof(zclAttrInfo_t)
 //#endif
 
+#ifdef ZCL_ALARMS
+
+/* Alarms cluster (0x0009) is exposed for the ZCL metadata only: this board has
+   no local alarm source, so alarmCount stays zero and no Alarm command is ever
+   sent. The vendor attribute file is disabled, so the table lives here. */
+uint16_t zcl_attr_alarmCount = 0;
+
+const zclAttrInfo_t alarm_attrTbl[] = {
+        { ZCL_ATTRID_ALARM_COUNT,                   ZCL_UINT16,     R,      (uint8_t*)&zcl_attr_alarmCount                     },
+
+        { ZCL_ATTRID_GLOBAL_CLUSTER_REVISION,       ZCL_UINT16,     R,      (uint8_t*)&zcl_attr_global_clusterRevision          },
+};
+
+#define ZCL_ALARM_ATTR_NUM   sizeof(alarm_attrTbl) / sizeof(zclAttrInfo_t)
+
+#endif
+
 #ifdef ZCL_FANCONTROL
 
 zcl_fancontrolAttr_t g_zcl_fancontrolAttrs = {
@@ -400,6 +448,9 @@ const zcl_specClusterInfo_t g_appEp1ClusterList[] = {
 #ifdef ZCL_THERMOSTAT
     {ZCL_CLUSTER_HAVC_THERMOSTAT, MANUFACTURER_CODE_NONE, ZCL_THERMOSTAT_ATTR_NUM, thermostat_attrTbl, zcl_thermostat_register, app_thermostatCb},
     {ZCL_CLUSTER_HAVC_USER_INTERFACE_CONFIG, MANUFACTURER_CODE_NONE, ZCL_THERMOSTAT_UIC_ATTR_NUM, thermostat_ui_cfg_attrTbl, zcl_thermostat_ui_cfg_register, app_thermostat_uicCb},
+#endif
+#ifdef ZCL_ALARMS
+    {ZCL_CLUSTER_GEN_ALARMS, MANUFACTURER_CODE_NONE, ZCL_ALARM_ATTR_NUM, alarm_attrTbl, zcl_alarm_register, app_alarmCb},
 #endif
 #ifdef ZCL_FANCONTROL
     {ZCL_CLUSTER_HAVC_FAN_CONTROL, MANUFACTURER_CODE_NONE, ZCL_FANCONTROL_ATTR_NUM, fancontrol_attrTbl, zcl_fancontrol_register, app_fancontrolCb},
