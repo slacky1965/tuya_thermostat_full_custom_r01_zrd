@@ -371,20 +371,22 @@ uint8_t Sched_FindActive(uint8_t xdata *day_out, uint8_t xdata *idx_out) {
 /* caller must then persist the day and report it to ZT3L - the peer copy and  */
 /* the z2m view would otherwise keep the old slot positions.                   */
 uint8_t Sched_DaySort(schedule_t xdata *day) {
-	uint8_t i;
-	uint8_t j;
+	schedule_t xdata *p;
+	schedule_t xdata *q;
+	schedule_t tmp;
 	uint8_t moved = 0;
 
-	for(i = 1; i < LNK_SCHED_N; i++) {
-		uint16_t key_min = day[i].minute;
-		int16_t  key_temp = day[i].temperature;
-
-		for(j = i; j > 0 && day[j - 1].minute > key_min; j--) {
-			day[j] = day[j - 1];
-			moved = 1;
+	/* Pointer walk instead of day[i]: the indexed form pays an i*4 multiply on
+	   every access, the 8051 has no cheap multiply. */
+	for(p = day + 1; p < day + LNK_SCHED_N; p++) {
+		tmp = *p;
+		q = p;
+		while(q > day && (q - 1)->minute > tmp.minute) {
+			*q = *(q - 1);
+			q--;
 		}
-		day[j].minute   = key_min;
-		day[j].temperature = key_temp;
+		if(q != p) moved = 1;
+		*q = tmp;
 	}
 	return moved;
 }

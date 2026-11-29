@@ -28,16 +28,16 @@
 #error Flash layout constants are inconsistent
 #endif
 
-/*** 1. Device identity (reported via LNK_CMD_INFO link handshake) ********************************/
-/* Model string is sent without a terminator; keep it <= 16 chars so the                          */
-/* Info frame stays within LNK_INFO_MAX_LEN (see link_proto.h).                                   */
-#define DEVICE_MODEL        "osrctherm_r01" /* name, revision suffix _rNN                         */
-#define APP_VERSION         0x102           /* firmware version, BCD u16 BE                       */
-                                            /* (hi byte = major, lo byte = minor; 0x100 = v1.00)  */
-#define CHIP_ID             0x20A1          /* hardware chip ID (u16 BE), CACHIP                  */
-                                            /* 0x20A1 = CA51F253L2; exact ID in flash 0x2B area   */
+/*** 1. Device identity (reported via LNK_CMD_INFO link handshake) **********************************/
+/* Model string is sent without a terminator; keep it <= 16 chars so the                            */
+/* Info frame stays within LNK_INFO_MAX_LEN (see link_proto.h).                                     */
+#define DEVICE_MODEL        "OS_Thermostat_r01" /* wire model name, copied into ZT3L Basic.modelId  */
+#define APP_VERSION         0x103               /* firmware version, BCD u16 BE                     */
+                                                /* (hi byte = major, lo byte = minor; 0x100 = v1.00)*/
+#define CHIP_ID             0x20A1              /* hardware chip ID (u16 BE), CACHIP                */
+                                                /* 0x20A1 = CA51F253L2; exact ID in flash 0x2B area */
 
-/*** 2. System clock ******************************************************************************/
+/*** 2. System clock ********************************************************************************/
 #define IRCH                0
 #define IRCL                1
 #define PLL                 2

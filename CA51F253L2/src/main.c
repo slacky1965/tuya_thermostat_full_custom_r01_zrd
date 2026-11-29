@@ -21,6 +21,7 @@
 #include "include/hw_test.h"
 #include "include/sensor_ntc.h"
 #include "include/temp_pipeline.h"
+#include "include/fault.h"
 #include "include/relay.h"
 #include "include/rtc.h"
 #include "include/settings.h"
@@ -374,12 +375,19 @@ static void Sched_Set_Leave(void) {
 /* every second, keeping a single place where the probes are read.                                                    */
 static void Temp_MeasureProbes(void) {
 	uint8_t v;
+	uint8_t st;
 	XDATA_TMP(int16_t, c100);
 
-	v = Temp_ReadC100Checked(TEMP_EXTERNAL, &c100);
+	/* Temp_ReadC100Status() writes the sentinel itself, so no pre-fill here;
+	   TEMP_ST_OK means it returned a real value. */
+	st = Temp_ReadC100Status(TEMP_EXTERNAL, &c100);
+	v = (uint8_t)(st == TEMP_ST_OK);
+	Fault_UpdateSensor(TEMP_EXTERNAL, st);
 	Temp_Pipeline_Update(TEMP_EXTERNAL, c100, v,
 	                     settings.outTemperatureCalibration);
-	v = Temp_ReadC100Checked(TEMP_INTERNAL, &c100);
+	st = Temp_ReadC100Status(TEMP_INTERNAL, &c100);
+	v = (uint8_t)(st == TEMP_ST_OK);
+	Fault_UpdateSensor(TEMP_INTERNAL, st);
 	Temp_Pipeline_Update(TEMP_INTERNAL, c100, v,
 	                     settings.localTemperatureCalibration);
 }
@@ -391,6 +399,7 @@ void main(void) {
 	b = BTN_MENU;
 	xdata_clear();                      /* xdata is not cleared on reset          */
 	Temp_Pipeline_Init();
+	Fault_Init();
 
 	Sys_Clk_Set_IRCH();
 
@@ -1071,6 +1080,9 @@ if(!Ota_IsPending()) Temp_ErPoll();
 			in_sample = Temp_Pipeline_Get(TEMP_INTERNAL);
 			ext_sample = Temp_Pipeline_Get(TEMP_EXTERNAL);
 			ext_ok = ext_sample->live_valid;
+			/* mirror the sensor fault mask to the ZT3L: on change, or once
+			   after a peer restart/link loss (the peer cannot hold state). */
+			Fault_Tick();
 			display_sample = Temp_DisplaySample();
 			/* read the WS freshness ONCE per second: shared by the relay        */
 			/* override and the sun symbol (ROM budget)                          */

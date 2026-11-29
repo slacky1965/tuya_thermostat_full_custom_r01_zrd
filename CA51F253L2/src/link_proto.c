@@ -26,6 +26,7 @@
 #include "include/buttons.h"
 #include "include/led.h"
 #include "include/ota.h"
+#include "include/fault.h"
 //#include <string.h>
 /*******************************************************************************/
 /* Firmware identity (reported in LNK_CMD_INFO): identity lives in config.h.   */
@@ -416,6 +417,9 @@ static void h_info(link_ctx_t xdata *cx) {
 		/* requests the whole configuration (LNK_CMD_STATE_ALL). Re-prime the */
 		/* state sentinels so the next Link_UpdateStates just records them.   */
 		lnk_txq_post(LNK_CMD_NET_STATUS, UART_F_ACK, 0, 0, 0, LNK_INFO_NET_DELAY);
+		/* A fresh peer holds no fault state: re-send the mask after the      */
+		/* handshake (the periodic path does not exist by design).            */
+		Fault_RequestReport();
 		return;
 	}
 	/* Report/Reply carrying the peer identity: informational only            */
@@ -576,6 +580,14 @@ static void h_state_all(link_ctx_t xdata *cx) {
 	link_dump_active   = 1;
 }
 /*************************************************************************************************************************/
+/* Handler: LNK_CMD_FAULT (0x29) - the peer answering our fault mask. The mask is owned by this MCU and mirrored one way, */
+/* so an incoming mask is ignored and the generic OK result emitted by the dispatcher is the whole response.             */
+/*************************************************************************************************************************/
+static void h_fault(link_ctx_t xdata *cx) {
+	(void)cx;
+}
+
+/*************************************************************************************************************************/
 /* Handler: LNK_CMD_ALIVE (0x2B) - empty liveness probe from the TLSR (the peer's UART watchdog). The generic OK reply   */
 /* emitted by the dispatcher below the table is the whole response; any CRC-valid frame counts as proof of life on the   */
 /* TLSR side, so this handler deliberately produces no data of its own.                                                  */
@@ -643,6 +655,7 @@ static const lnk_cmd_t code lnk_table[] =
 	{ LNK_CMD_OTA_START, 6, LNK_T_RAW, LNK_ROLE_CMD, Ota_OnStart },
 	{ LNK_CMD_TEMP_NET, 2, LNK_T_I16, LNK_ROLE_REPORT | LNK_ROLE_CMD, h_ws },
 	{ LNK_CMD_HUMID_NET, 2, LNK_T_U16, LNK_ROLE_REPORT | LNK_ROLE_CMD, h_ws },
+	{ LNK_CMD_FAULT, 1, LNK_T_U8, LNK_ROLE_REPORT, h_fault },
 	{ LNK_CMD_ALIVE, 0, 0, LNK_ROLE_REQ, h_alive },
 };
 
@@ -795,6 +808,13 @@ void Link_OnFrame(const uart_frame_t xdata *f) {
 					/* then falls back to the slow 30 s cycle. Treating BUSY     */
 					/* like a rejection (unconditional free) would silently      */
 					/* drop the value.                                           */
+					lnk_txq[i].tries = LNK_TXQ_TRIES;
+					break;
+				}
+				if(cmd == LNK_CMD_FAULT && fstat != LNK_ST_OK) {
+					/* The fault mask is state, not a one-shot value: an error
+					   reply must not drop it. Keep the slot and let the slow
+					   retry cycle carry the current mask. */
 					lnk_txq[i].tries = LNK_TXQ_TRIES;
 					break;
 				}
