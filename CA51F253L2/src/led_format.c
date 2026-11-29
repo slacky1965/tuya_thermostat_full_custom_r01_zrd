@@ -39,32 +39,24 @@ void Led_FormatC100(int16_t value_c100, led_value_parts_t xdata *parts) {
 }
 
 int16_t Led_SnapStep(int16_t v, uint8_t up, int16_t grid) {
-	int16_t q;
-	int16_t g;
+	uint16_t av;
+	uint16_t r;
 
-	q = (int16_t)(v / grid);
+	/* Step to the next grid point, computed from the remainder only: no
+	   multiply and no signed division (a signed 16-bit divide would pull in
+	   the ~180 byte signed helper for this single call site).
+	   r = |v| % grid, so the step is either r or grid - r:
+	     up,   on grid -> +grid;  v>0 -> +(grid - r);  v<0 -> +r
+	     down, on grid -> -grid;  v>0 -> -r;            v<0 -> -(grid - r) */
+	av = (v < 0) ? (uint16_t)(0u - (uint16_t)v) : (uint16_t)v;
+	r = (uint16_t)(av % (uint16_t)grid);
+
 	if(up) {
-		if((int16_t)(q * grid) == v) {
-			g = (int16_t)(v + grid);            /* on the grid: move one step    */
-		}
-		else if(v > 0) {
-			g = (int16_t)((q + 1) * grid);      /* positive: ceil to the grid    */
-		}
-		else {
-			g = (int16_t)(q * grid);            /* negative: trunc already rounds */
-			                                    /* toward +inf for ceil           */
-		}
+		if(r == 0)            return grid;
+		else if(v > 0)        return (int16_t)(grid - r);
+		else                  return (int16_t)r;
 	}
-	else {
-		if((int16_t)(q * grid) == v) {
-			g = (int16_t)(v - grid);            /* on the grid: move one step    */
-		}
-		else if(v > 0) {
-			g = (int16_t)(q * grid);            /* positive: floor               */
-		}
-		else {
-			g = (int16_t)((q - 1) * grid);      /* negative: floor below          */
-		}
-	}
-	return (int16_t)(g - v);
+	if(r == 0)                return (int16_t)(0 - grid);
+	else if(v > 0)            return (int16_t)(0u - (uint16_t)r);
+	else                      return (int16_t)((int16_t)r - grid);
 }

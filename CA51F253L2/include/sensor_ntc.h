@@ -30,8 +30,15 @@
 
 #define TEMP_ERR       0x7FFF        /* sentinel: code outside the table */
 
+/* Verdict of Temp_ReadC100Status(). A shorted probe reads near 0, an open one
+   near full scale, so the three failure modes are distinguishable. */
+#define TEMP_ST_OK      0
+#define TEMP_ST_TIMEOUT 1
+#define TEMP_ST_SHORT   2
+#define TEMP_ST_OPEN    3
+
 void     Temp_Init(void);               /* P40F/P41F analog inputs, ADC config    */
-uint8_t Temp_ReadC100Checked(uint8_t sensor, int16_t xdata *value_c100);
+uint8_t  Temp_ReadC100Status(uint8_t sensor, int16_t xdata *value_c100);
 int16_t  Temp_ReadC100(uint8_t sensor); /* 0.01 deg C (ZCL int16s), or TEMP_ERR       */
 
 #endif

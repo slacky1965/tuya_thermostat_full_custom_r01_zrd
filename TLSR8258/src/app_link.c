@@ -1,6 +1,7 @@
 #include "app_main.h"
 #include "app_link.h"
 #include "app_ota.h"
+#include "app_fault.h"
 
 /*********************************************************************************/
 /* CA51F2 <-> ZT3L link protocol (serial.md). ZT3L is the boot-handshake         */
@@ -93,6 +94,7 @@ static uint8_t  link_net_reported;                     /* last pushed status    
 static uint8_t  link_state_req_done;                   /* config requested      */
 static uint16_t link_ca51f2_ver;                       /* CA51F2 APP_VERSION    */
 static uint8_t  link_ca51f2_alive;                     /* Info RSP received     */
+static char     link_ca51f2_model[LNK_INFO_MODEL_MAX + 1]; /* its model name   */
 static uint8_t  link_ota_rsp_status = 0xFF;            /* OTA_START RSP status  */
 static uint8_t  link_ota_rsp_seq;
 static uint32_t link_alive_deadline;                   /* next watchdog tick    */
@@ -531,6 +533,11 @@ uint16_t App_Link_Ca51f2Ver(void) {
 	return link_ca51f2_ver;
 }
 
+/* CA51F2 model name from its Info payload ("" until the first Info RSP).      */
+const char *App_Link_Ca51f2Model(void) {
+	return link_ca51f2_model;
+}
+
 /* 1 once the CA51F2 has answered our Info request.                            */
 uint8_t App_Link_Ca51f2Alive(void) {
 	return link_ca51f2_alive;
@@ -590,6 +597,7 @@ static uint8_t app_link_apply(const uart_frame_t *f) {
 		if (f->len == 2) {
 			int16_t v = app_link_i16(f->payload);
 			g_zcl_thermostatAttrs.localTemperature = v;
+			App_Fault_TempChanged();
 			/* raw x100 (2349 == 23.49 degC); OFF compiles the call out */
 			APP_DEBUG(DEBUG_TEMPIN_EN, "Temp in:  %d.%d°C 0x%08x\r\n", (int)(v/100), (uint16_t)(v%100), clock_time());
 		}
@@ -598,6 +606,7 @@ static uint8_t app_link_apply(const uart_frame_t *f) {
 		if (f->len == 2) {
 			int16_t v = app_link_i16(f->payload);
 			g_zcl_thermostatAttrs.outDoorTemperature = v;
+			App_Fault_TempChanged();
 			APP_DEBUG(DEBUG_TEMPOUT_EN, "Temp out: %d.%d°C 0x%08x\r\n", (int)(v/100), (uint16_t)(v%100), clock_time());
 		}
 		break;
@@ -645,6 +654,9 @@ static uint8_t app_link_apply(const uart_frame_t *f) {
 		break;
 	case LNK_CMD_BRIGHT_NIGHT:
 		if (f->len == 1) g_zcl_levelAttrs.currentLevelB = f->payload[0];
+		break;
+	case LNK_CMD_FAULT:
+		if (f->len == 1) App_Fault_Apply(f->payload[0]);
 		break;
 	case LNK_CMD_SCHED_MON: case LNK_CMD_SCHED_TUE: case LNK_CMD_SCHED_WED:
 	case LNK_CMD_SCHED_THU: case LNK_CMD_SCHED_FRI: case LNK_CMD_SCHED_SAT:
@@ -788,6 +800,10 @@ static uint8_t app_link_validate(const uart_frame_t *f) {
     case LNK_CMD_BRIGHT_NIGHT:
         if(f->flags == 0) return app_link_shape(f, 0, 1, LNK_T_U8);
         return app_link_shape(f, UART_F_ACK | UART_F_CMD, 1, LNK_T_U8);
+    case LNK_CMD_FAULT:
+        /* Report-only, one way: the CA51F2 owns the mask. */
+        if(f->flags == 0) return app_link_shape(f, 0, 1, LNK_T_U8);
+        return app_link_shape(f, UART_F_ACK | UART_F_CMD, 1, LNK_T_U8);
     case LNK_CMD_SCHED_MON:
     case LNK_CMD_SCHED_TUE:
     case LNK_CMD_SCHED_WED:
@@ -881,17 +897,20 @@ void App_Link_OnFrame(const uart_frame_t *f) {
 			link_state_req_done = 0;
 			link_ca51f2_ver = ((uint16_t)f->payload[LNK_INFO_VER_APP] << 8) |
 			                   (uint16_t)f->payload[LNK_INFO_VER_APP + 1];
-			if (!link_ca51f2_alive) {
-				char model[LNK_INFO_MODEL_MAX + 1];
+			{
+				/* Keep the model name for Basic.modelId (the ZCL layer copies */
+				/* it once the peer is up); always refresh on a new Info RSP.  */
 				uint8_t n = (f->len > LNK_INFO_MODEL) ?
 				            (uint8_t)(f->len - LNK_INFO_MODEL) : 0;
 				if (n > LNK_INFO_MODEL_MAX) n = LNK_INFO_MODEL_MAX;
 				for (i = 0; i < n; i++)
-					model[i] = (char)f->payload[LNK_INFO_MODEL + i];
-				model[n] = 0;
+					link_ca51f2_model[i] = (char)f->payload[LNK_INFO_MODEL + i];
+				link_ca51f2_model[n] = 0;
+			}
+			if (!link_ca51f2_alive) {
 				APP_DEBUG(DEBUG_ZB_CB_EN,
 				          "CA51F2: ver 0x%x model %s\r\n",
-				          link_ca51f2_ver, model);
+				          link_ca51f2_ver, link_ca51f2_model);
 			}
 			link_ca51f2_alive = 1;
 		}

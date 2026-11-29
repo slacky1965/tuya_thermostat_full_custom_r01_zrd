@@ -13,6 +13,7 @@
 #include "include/rtc.h"
 #include "include/settings.h"
 #include "include/temp_pipeline.h"
+#include "include/fault.h"
 
 uint8_t xdata bright_hold;                /* seconds left of the max-brightness window */
 /* xdata initialisers are useless: xdata_clear() zeroes XISEG at boot and      */
@@ -95,21 +96,23 @@ const temp_sample_t xdata *Temp_DisplaySample(void) {
 		Temp_Pipeline_Get(TEMP_INTERNAL) : Temp_Pipeline_Get(TEMP_EXTERNAL);
 }
 
-/* One place that turns a pipeline snapshot into the big digits: an invalid    */
-/* sample shows "Er" (the degree C stays lit) instead of a stale number.       */
-/* In AL a dead probe of EITHER kind shows "Er": the pair drives the relay, so */
-/* a half-dead pair must not look healthy on screen.                           */
+/* One place that turns a pipeline snapshot into the big digits. A dead probe  */
+/* shows its own code (E1..E6) instead of a stale number; the code comes from   */
+/* the same mask the peer gets, so screen and network cannot disagree.          */
+/* Only the SELECTED source is named: in AL a dead internal probe keeps the     */
+/* working external value on screen and its code goes to the network only.      */
 
-/* AL "Er" alternation state: while one probe of the AL pair is dead the       */
-/* display cycles between the survivor's temperature and "Er", so the value    */
-/* the relay actually heats by stays visible. The machine is driven by         */
-/* Temp_ErPoll() on the 100 ms main-loop grid; phase lengths live in config.h. */
+/* AL "Er"/code alternation state: while one probe of the AL pair is dead the  */
+/* display cycles between the survivor's temperature and the dead one's code,  */
+/* so the value the relay actually heats by stays visible. The machine is      */
+/* driven by Temp_ErPoll() on the 100 ms main-loop grid; phase lengths live in */
+/* config.h.                                                                   */
 static uint16_t xdata er_alt_deadline;  /* tick10ms time of the next flip      */
 static bit er_alt_run;                  /* 1 = the machine is cycling          */
-static bit er_alt_lit;                  /* 1 = the current phase shows "Er"    */
+static bit er_alt_lit;                  /* 1 = the current phase shows the code */
 
 /* 1 = the AL pair is half-dead and no fresh WS owns the digits: the pair      */
-/* verdict is "Er" but exactly one probe keeps an accepted value.              */
+/* verdict is an error but exactly one probe keeps an accepted value.          */
 static uint8_t Temp_ErAltCondition(void) {
 	const temp_sample_t xdata *in;
 	const temp_sample_t xdata *ext;
@@ -124,6 +127,7 @@ static uint8_t Temp_ErAltCondition(void) {
 void Temp_Draw(const temp_sample_t xdata *sample) {
 	const temp_sample_t xdata *in;
 	const temp_sample_t xdata *ext;
+	uint8_t ecode;
 	uint8_t ok;
 
 	/* WS override: while the wireless sensor is fresh it drives the relay, so  */
@@ -140,21 +144,36 @@ void Temp_Draw(const temp_sample_t xdata *sample) {
 		ext = Temp_Pipeline_Get(TEMP_EXTERNAL);
 		ok = (uint8_t)(ok && in->accepted_valid && ext->accepted_valid);
 		if(!ok) {
-			/* half-dead pair: while the alternation machine runs the        */
-			/* temperature phase shows the survivor's value; an idle/frozen  */
-			/* machine (power OFF, a mode or an adjust window owns the       */
-			/* screen, or the pair went fully dead) keeps the plain "Er".    */
-			if(er_alt_run && !er_alt_lit) {
-				Lcd_Temp(in->accepted_valid ? in->accepted_c100
-				                            : ext->accepted_c100);
+			if(in->accepted_valid && !ext->accepted_valid) {
+				/* external dead: alternate its code with the survivor's    */
+				/* value while the machine runs, otherwise name the cause.  */
+				if(er_alt_run && !er_alt_lit) {
+					Lcd_Temp(in->accepted_c100);
+				}
+				else {
+					Lcd_ErrorCode(Fault_CodeFor(TEMP_EXTERNAL));
+				}
 				return;
 			}
-			Lcd_TempErr();
+			if(ext->accepted_valid) {
+				/* internal dead: the working external temperature stays on  */
+				/* screen; the internal code is network-only.                */
+				Lcd_Temp(ext->accepted_c100);
+				return;
+			}
+			Lcd_TempErr();              /* both dead                          */
 			return;
 		}
 	}
-	if(ok) Lcd_Temp(sample->accepted_c100);
-	else   Lcd_TempErr();
+	if(ok) {
+		Lcd_Temp(sample->accepted_c100);
+		return;
+	}
+	/* Selected probe dead: name the cause, "Er" only if there is none. */
+	ecode = Fault_CodeFor(temp_src == SENSOR_SRC_IN ? TEMP_INTERNAL
+	                                               : TEMP_EXTERNAL);
+	if(ecode) Lcd_ErrorCode(ecode);
+	else      Lcd_TempErr();
 }
 
 /* 100 ms poll driving the AL "Er"/temperature alternation. Redraws only at    */

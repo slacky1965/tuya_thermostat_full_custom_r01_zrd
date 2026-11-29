@@ -472,6 +472,16 @@ void Lcd_MenuValue(int16_t value_c100) {
 	lcd_draw_value(value_c100, 1);
 }
 
+/* Draw a fault code as "E" + digit in the big temperature digits. The unit,
+   the dot and the tenths digit are cleared so the code never reads as a value. */
+void Lcd_ErrorCode(uint8_t err) {
+	Lcd_Letters(CH_E, lcd_seg7[err % 10]);
+	Lcd_SymSet(SYM_DEGC, 0);
+	Lcd_HalfDot(0);
+	Lcd_DigitSmall(0);
+	Lcd_Flush();
+}
+
 void Lcd_Temp_Blank(void) {
 	Lcd_DigitBig(0, 0);
 	Lcd_DigitBig(1, 0);

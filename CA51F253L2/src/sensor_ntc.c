@@ -48,11 +48,11 @@ const int16_t code ntc_c100[] = {
 
 #define NTC_N   (sizeof(ntc_code) / sizeof(ntc_code[0]))
 /********************************************************************************/
-/* Sensor presence: raw code must sit inside a window bracketing the NTC table. */
-/* Open sensor (divider node pulled to VDD, code ~4095) or shorted sensor       */
-/* (code ~0) fall outside and are reported as TEMP_ERR ("no sensor").           */
-#define TEMP_CODE_MIN    900
-#define TEMP_CODE_MAX    3450
+/* Sensor presence: an open sensor (divider node pulled to VDD, code ~4095)    */
+/* or a shorted sensor (code ~0) is reported separately, so the fault mask can  */
+/* name the exact error. The remaining range goes through the NTC table.        */
+#define TEMP_CODE_SHORT_MAX  100
+#define TEMP_CODE_OPEN_MIN   4000
 /********************************************************************************/
 static void temp_select(uint8_t sensor) {
 	ADCFGL = (ADCFGL & 0xF0) | ADCHS((sensor == TEMP_INTERNAL) ? ADC_CH0 : ADC_CH1);
@@ -120,17 +120,18 @@ static uint8_t temp_read_raw_checked(uint8_t sensor, uint16_t xdata *raw) {
 	return 1;
 }
 /*******************************************************************************/
-uint8_t Temp_ReadC100Checked(uint8_t sensor, int16_t xdata *value_c100) {
+uint8_t Temp_ReadC100Status(uint8_t sensor, int16_t xdata *value_c100) {
 	XDATA_TMP(uint16_t, adc);
 	uint16_t i;
 
 	*value_c100 = TEMP_ERR;
-	if(!temp_read_raw_checked(sensor, &adc)) return 0;
-	if((adc < TEMP_CODE_MIN) || (adc > TEMP_CODE_MAX)) return 0;
+	if(!temp_read_raw_checked(sensor, &adc)) return TEMP_ST_TIMEOUT;
+	if(adc <= TEMP_CODE_SHORT_MAX) return TEMP_ST_SHORT;
+	if(adc >= TEMP_CODE_OPEN_MIN) return TEMP_ST_OPEN;
 
 	if(adc <= ntc_code[0]) {
 		*value_c100 = NTC_C100_AT(0);
-		return 1;
+		return TEMP_ST_OK;
 	}
 
 	for(i = 1; i < NTC_N; i++) {
@@ -150,19 +151,19 @@ uint8_t Temp_ReadC100Checked(uint8_t sensor, int16_t xdata *value_c100) {
 				dt++;
 			}
 			*value_c100 = (int16_t)(t0 - (int16_t)dt);
-			return 1;
+			return TEMP_ST_OK;
 		}
 	}
 
 	*value_c100 = NTC_C100_AT(NTC_N - 1);
-	return 1;
+	return TEMP_ST_OK;
 }
 /*******************************************************************************/
 #if SENSOR_LEGACY_READ
 int16_t Temp_ReadC100(uint8_t sensor) {
 	int16_t value;
 
-	(void)Temp_ReadC100Checked(sensor, &value);
+	(void)Temp_ReadC100Status(sensor, &value);
 	return value;
 }
 #endif /* SENSOR_LEGACY_READ */
