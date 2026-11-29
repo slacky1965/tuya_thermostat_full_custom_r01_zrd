@@ -331,6 +331,7 @@ static void link_handshake_restart(uint32_t delay_ticks) {
 	link_state_req_done = 0;
 	link_ca51f2_alive   = 0;
 	link_ca51f2_ver     = 0;
+    link_ca51f2_model[0] = 0;   /* do not keep a stale name across handshakes   */
 	for (i = 0; i < LINK_TXQ_N; i++) link_txq[i].state = LINK_TXQ_FREE;
 }
 
